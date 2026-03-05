@@ -1,0 +1,12 @@
+{
+  "name": "mermaid",
+  "version": "1.0.0",
+  "description": "Generate Mermaid diagrams from user requirements. Supports 23+ diagram types including flowcharts, sequence diagrams, class diagrams, ER diagrams, Gantt charts, and more.",
+  "author": {
+    "name": "wh-2099",
+    "url": "https://github.com/wh-2099"
+  },
+  "repository": "https://github.com/wh-2099/mermaid-skill",
+  "license": "MIT",
+  "keywords": ["mermaid", "diagrams", "visualization", "flowchart", "sequence-diagram"]
+}

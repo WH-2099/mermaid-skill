@@ -1,0 +1,14 @@
+{
+  "name": "mermaid",
+  "owner": {
+    "name": "wh-2099",
+    "url": "https://github.com/wh-2099"
+  },
+  "plugins": [
+    {
+      "name": "mermaid",
+      "source": "./",
+      "description": "Generate Mermaid diagrams from user requirements. Supports 23+ diagram types."
+    }
+  ]
+}
