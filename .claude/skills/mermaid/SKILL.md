@@ -75,6 +75,10 @@ flowchart TD
     C --> D
 ```
 
+## Publishing as Images
+
+To render diagrams as SVG/PNG (for surfaces lacking native Mermaid), see [kroki-publishing.md](references/kroki-publishing.md). Covers Kroki GET-URL encoding, POST endpoints, and self-hosting.
+
 ---
 
 User requirements: $ARGUMENTS
