@@ -4,46 +4,70 @@ on:
   schedule:
     - cron: "0 0 * * 0"
   workflow_dispatch:
+    inputs:
+      ref:
+        description: "Optional mermaid-js/mermaid branch or tag (defaults to upstream default branch)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
 
 jobs:
   sync-docs:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
 
     steps:
       - name: Checkout current repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
-      - name: Checkout mermaid docs
-        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Checkout upstream mermaid-js/mermaid v13 docs
+        uses: actions/checkout@v7
         with:
           repository: mermaid-js/mermaid
+          ref: ${{ inputs.ref }}
           path: mermaid-source
           sparse-checkout: |
-            docs/syntax
-            docs/config
+            packages/docs/syntax
+            packages/docs/config
+            packages/docs/intro
+            packages/mermaid
           sparse-checkout-cone-mode: true
 
-      - name: Prepare skill docs directory
+      - name: Sync and normalize reference documentation
+        id: sync
         run: |
-          SKILL_DOCS=".claude/skills/mermaid/references"
+          UPSTREAM_VERSION=$(node -p "JSON.parse(require('fs').readFileSync('mermaid-source/packages/mermaid/package.json', 'utf8')).version")
+          echo "version=$UPSTREAM_VERSION" >> "$GITHUB_OUTPUT"
 
-          rm -rf "$SKILL_DOCS"
-          mkdir -p "$SKILL_DOCS"
-
-          find mermaid-source/docs/syntax -maxdepth 1 -name "*.md" -exec cp {} "$SKILL_DOCS/" \;
-
-          for file in configuration.md directives.md layouts.md math.md theming.md tidy-tree.md; do
-            if [ -f "mermaid-source/docs/config/$file" ]; then
-              cp "mermaid-source/docs/config/$file" "$SKILL_DOCS/config-$file"
-            fi
-          done
-
+          node scripts/sync-docs.mjs --source mermaid-source
           rm -rf mermaid-source
 
-      - name: Commit and push changes
-        uses: stefanzweifel/git-auto-commit-action@v7
+          if npm run validate > /tmp/validate-output.txt 2>&1; then
+            echo "validation_status=passed" >> "$GITHUB_OUTPUT"
+          else
+            echo "validation_status=needs_index_update" >> "$GITHUB_OUTPUT"
+          fi
+          cat /tmp/validate-output.txt
+
+      - name: Open Pull Request with synced docs
+        uses: peter-evans/create-pull-request@v8
         with:
-          commit_message: "docs: sync mermaid syntax and config docs"
-          file_pattern: ".claude/skills/mermaid/**"
+          branch: chore/sync-mermaid-docs
+          delete-branch: true
+          commit-message: "docs: sync Mermaid v${{ steps.sync.outputs.version }} syntax and config references"
+          title: "docs: sync Mermaid v${{ steps.sync.outputs.version }} reference documentation"
+          body: |
+            Automated weekly documentation sync from [`mermaid-js/mermaid`](https://github.com/mermaid-js/mermaid) (`mermaid@${{ steps.sync.outputs.version }}`).
+
+            - **Validation status:** `${{ steps.sync.outputs.validation_status }}`
+            - If validation reported new unindexed reference files, add them to `skills/mermaid/SKILL.md` and `README.md` before merging.
+          labels: |
+            documentation
+            automated

@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Validate skill, manifests & CLI tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Validate AAIF skill spec, references & Claude plugin manifests
+        run: npm run validate
+
+      - name: Run automated CLI & validation tests
+        run: npm test
+
+      - name: Verify cross-agent skills CLI discovery
+        env:
+          DISABLE_TELEMETRY: "1"
+        run: npx --yes skills add . --list
