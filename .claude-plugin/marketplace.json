@@ -1,0 +1,25 @@
+{
+  "name": "mermaid-skill",
+  "description": "Official marketplace for the Mermaid v13 diagram generation, validation, and zero-browser SVG/ASCII rendering plugin.",
+  "owner": {
+    "name": "WH-2099",
+    "url": "https://github.com/WH-2099"
+  },
+  "plugins": [
+    {
+      "name": "mermaid",
+      "displayName": "Mermaid Diagrams",
+      "source": "./",
+      "description": "Generate, validate, and render Mermaid v13 diagrams across 34+ diagram types with zero-browser SVG and ASCII output.",
+      "category": "documentation",
+      "tags": [
+        "mermaid",
+        "diagrams",
+        "flowchart",
+        "architecture",
+        "svg",
+        "ascii"
+      ]
+    }
+  ]
+}

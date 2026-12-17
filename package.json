@@ -1,0 +1,21 @@
+{
+  "name": "mermaid-skill",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Open Agent Skill and Claude Code Plugin for generating, validating, and rendering Mermaid v13 diagrams without a browser.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WH-2099/mermaid-skill.git"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-docs.mjs",
+    "validate": "node scripts/validate-repo.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "mermaid": "node skills/mermaid/scripts/mermaid-tool.mjs"
+  }
+}
