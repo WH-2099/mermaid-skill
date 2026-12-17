@@ -1,0 +1,46 @@
+{
+  "name": "mermaid",
+  "version": "2.0.0",
+  "description": "Generate, validate, and render Mermaid v13 diagrams across 34+ diagram types with zero-browser SVG and ASCII output.",
+  "author": {
+    "name": "WH-2099",
+    "url": "https://github.com/WH-2099"
+  },
+  "homepage": "https://github.com/WH-2099/mermaid-skill",
+  "repository": "https://github.com/WH-2099/mermaid-skill",
+  "license": "MIT",
+  "keywords": [
+    "mermaid",
+    "diagrams",
+    "flowchart",
+    "sequence-diagram",
+    "architecture",
+    "agentflow",
+    "visualization",
+    "svg",
+    "ascii"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Mermaid Diagrams",
+    "shortDescription": "Generate, validate, and render Mermaid v13 diagrams",
+    "longDescription": "Generate, debug, validate, and render Mermaid v13 diagrams across 34+ diagram types—including flowcharts, sequence, architecture, ER, class, state, agentflow, swimlanes, JSON/YAML, tree view, and charts—using a zero-browser Node.js validator and SVG/ASCII renderer.",
+    "developerName": "WH-2099",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/WH-2099/mermaid-skill",
+    "defaultPrompt": [
+      "Draw a sequence diagram for OAuth 2.0 PKCE login and validate it",
+      "Create an agentflow diagram for our automated code review pipeline",
+      "Validate all Mermaid blocks in README.md and preview them in ASCII"
+    ],
+    "brandColor": "#0F766E",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.png",
+    "screenshots": []
+  }
+}

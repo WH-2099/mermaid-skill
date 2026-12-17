@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Validate AAIF skill spec, references & Claude plugin manifests
+      - name: Validate AAIF skill spec, references & multi-CLI plugin manifests
         run: npm run validate
 
       - name: Run automated CLI & validation tests

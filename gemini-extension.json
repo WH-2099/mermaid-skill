@@ -1,0 +1,5 @@
+{
+  "name": "mermaid",
+  "version": "2.0.0",
+  "description": "Generate, validate, and render Mermaid v13 diagrams across 34+ diagram types with zero-browser SVG and ASCII output."
+}

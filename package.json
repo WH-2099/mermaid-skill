@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Open Agent Skill and Claude Code Plugin for generating, validating, and rendering Mermaid v13 diagrams without a browser.",
+  "description": "Open Agent Skill and multi-CLI Agent Plugin (Antigravity, Codex, Claude Code, Copilot CLI, Cursor, Gemini CLI) for generating, validating, and rendering Mermaid v13 diagrams without a browser.",
   "license": "MIT",
   "repository": {
     "type": "git",

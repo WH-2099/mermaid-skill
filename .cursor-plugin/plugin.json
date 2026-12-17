@@ -1,0 +1,26 @@
+{
+  "name": "mermaid",
+  "displayName": "Mermaid Diagrams",
+  "version": "2.0.0",
+  "description": "Generate, validate, and render Mermaid v13 diagrams across 34+ diagram types with zero-browser SVG and ASCII output.",
+  "author": {
+    "name": "WH-2099",
+    "url": "https://github.com/WH-2099"
+  },
+  "homepage": "https://github.com/WH-2099/mermaid-skill",
+  "repository": "https://github.com/WH-2099/mermaid-skill",
+  "license": "MIT",
+  "category": "Developer Tools",
+  "keywords": [
+    "mermaid",
+    "diagrams",
+    "flowchart",
+    "sequence-diagram",
+    "architecture",
+    "agentflow",
+    "visualization",
+    "svg",
+    "ascii"
+  ],
+  "logo": "assets/icon.svg"
+}

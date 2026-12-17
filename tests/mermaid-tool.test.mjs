@@ -124,10 +124,11 @@ describe('normalizeMarkdown (sync-docs.mjs)', () => {
 });
 
 describe('validateRepo (validate-repo.mjs)', () => {
-  it('passes all AAIF spec, reference integrity, and Claude plugin manifest checks', () => {
+  it('passes all AAIF spec, reference integrity, and multi-CLI plugin/marketplace checks', () => {
     const result = validateRepo();
     assert.deepEqual(result.errors, []);
     assert.deepEqual(result.warnings, []);
+    assert.ok(result.stats.manifestsChecked >= 11);
     assert.ok(result.stats.referenceFiles >= 40);
     assert.ok(result.stats.skillLines <= 500);
   });

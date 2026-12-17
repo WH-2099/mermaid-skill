@@ -1,0 +1,35 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "mermaid",
+  "displayName": "Mermaid Diagrams",
+  "version": "2.0.0",
+  "description": "Generate, validate, and render Mermaid v13 diagrams across 34+ diagram types with zero-browser SVG and ASCII output.",
+  "logo": "assets/icon.png",
+  "category": [
+    "Developer Tools",
+    "Documentation"
+  ],
+  "suggestedPrompts": [
+    "Draw a sequence diagram for OAuth 2.0 PKCE login and validate it with Mermaid v13",
+    "Create an agentflow diagram for our CI/CD and PR review pipeline",
+    "Validate every Mermaid block in docs/ and fix any syntax errors or v13 warnings"
+  ],
+  "author": {
+    "name": "WH-2099",
+    "url": "https://github.com/WH-2099"
+  },
+  "homepage": "https://github.com/WH-2099/mermaid-skill",
+  "repository": "https://github.com/WH-2099/mermaid-skill",
+  "license": "MIT",
+  "keywords": [
+    "mermaid",
+    "diagrams",
+    "flowchart",
+    "sequence-diagram",
+    "architecture",
+    "agentflow",
+    "visualization",
+    "svg",
+    "ascii"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "mermaid-skill",
+  "owner": {
+    "name": "WH-2099"
+  },
+  "metadata": {
+    "description": "Mermaid v13 diagram generation, validation, and zero-browser SVG/ASCII rendering plugin."
+  },
+  "plugins": [
+    {
+      "name": "mermaid",
+      "source": "./",
+      "description": "Generate, validate, and render Mermaid v13 diagrams across 34+ diagram types with zero-browser SVG and ASCII output."
+    }
+  ]
+}

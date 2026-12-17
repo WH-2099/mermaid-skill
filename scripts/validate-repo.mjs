@@ -1,13 +1,20 @@
 #!/usr/bin/env node
 /**
- * Repository & Agent Skill validator for WH-2099/mermaid-skill.
+ * Repository, Agent Skills, and Multi-CLI Plugin validator for WH-2099/mermaid-skill.
  *
  * Checks:
  *   1. Strict AAIF Agent Skills specification (agentskills.io/specification) for SKILL.md
  *   2. Bidirectional link integrity between SKILL.md and skills/mermaid/{references,scripts}
  *   3. Normalized reference cleanliness (no leftover VitePress artifacts or broken ../ links)
- *   4. Claude Code Plugin (.claude-plugin/plugin.json) & Marketplace (marketplace.json) schemas
- *   5. Version consistency across package.json, plugin.json, and SKILL.md metadata
+ *   4. Portable assets/ rules (Agent Plugins §4.3.1: icon.png / icon.svg only)
+ *   5. Open Agent Plugins 1.0 (root plugin.json, closed schema)
+ *   6. Google Antigravity (.antigravity-plugin/plugin.json)
+ *   7. OpenAI Codex CLI (.codex-plugin/plugin.json exclusivity + .agents/plugins/marketplace.json)
+ *   8. Claude Code (.claude-plugin/plugin.json + .claude-plugin/marketplace.json)
+ *   9. Cursor (.cursor-plugin/plugin.json + .cursor-plugin/marketplace.json, closed schemas)
+ *  10. GitHub Copilot CLI & VS Code (.github/plugin/marketplace.json)
+ *  11. Gemini CLI (gemini-extension.json)
+ *  12. Cross-manifest plugin name & version parity across all manifests
  */
 
 import fs from 'node:fs';
@@ -19,9 +26,21 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const SKILL_DIR = path.join(REPO_ROOT, 'skills', 'mermaid');
 const SKILL_MD_PATH = path.join(SKILL_DIR, 'SKILL.md');
 const REFERENCES_DIR = path.join(SKILL_DIR, 'references');
-const PLUGIN_JSON_PATH = path.join(REPO_ROOT, '.claude-plugin', 'plugin.json');
-const MARKETPLACE_JSON_PATH = path.join(REPO_ROOT, '.claude-plugin', 'marketplace.json');
-const PACKAGE_JSON_PATH = path.join(REPO_ROOT, 'package.json');
+const ASSETS_DIR = path.join(REPO_ROOT, 'assets');
+
+const PATHS = {
+  packageJson: path.join(REPO_ROOT, 'package.json'),
+  openPlugin: path.join(REPO_ROOT, 'plugin.json'),
+  antigravityPlugin: path.join(REPO_ROOT, '.antigravity-plugin', 'plugin.json'),
+  claudePlugin: path.join(REPO_ROOT, '.claude-plugin', 'plugin.json'),
+  claudeMarketplace: path.join(REPO_ROOT, '.claude-plugin', 'marketplace.json'),
+  codexPlugin: path.join(REPO_ROOT, '.codex-plugin', 'plugin.json'),
+  codexMarketplace: path.join(REPO_ROOT, '.agents', 'plugins', 'marketplace.json'),
+  cursorPlugin: path.join(REPO_ROOT, '.cursor-plugin', 'plugin.json'),
+  cursorMarketplace: path.join(REPO_ROOT, '.cursor-plugin', 'marketplace.json'),
+  copilotMarketplace: path.join(REPO_ROOT, '.github', 'plugin', 'marketplace.json'),
+  geminiExtension: path.join(REPO_ROOT, 'gemini-extension.json'),
+};
 
 /** Allowed top-level keys per https://agentskills.io/specification */
 const SPEC_ALLOWED_FRONTMATTER_KEYS = new Set([
@@ -32,6 +51,55 @@ const SPEC_ALLOWED_FRONTMATTER_KEYS = new Set([
   'metadata',
   'allowed-tools',
 ]);
+
+/** Closed Agent Plugins 1.0.0 schema keys */
+const AGENT_PLUGINS_1_0_KEYS = new Set([
+  '$schema',
+  'name',
+  'version',
+  'description',
+  'author',
+  'homepage',
+  'repository',
+  'license',
+  'keywords',
+  'extensions',
+]);
+
+const AGENT_PLUGINS_AUTHOR_KEYS = new Set(['name', 'email', 'url']);
+
+/** Closed Cursor plugin.schema.json keys */
+const CURSOR_PLUGIN_KEYS = new Set([
+  'agents',
+  'author',
+  'category',
+  'commands',
+  'description',
+  'displayName',
+  'homepage',
+  'hooks',
+  'keywords',
+  'license',
+  'logo',
+  'mcpServers',
+  'minClientVersions',
+  'name',
+  'publisher',
+  'repository',
+  'rules',
+  'skills',
+  'tags',
+  'variables',
+  'version',
+]);
+
+/** Closed Cursor marketplace.schema.json keys */
+const CURSOR_MKT_KEYS = new Set(['name', 'owner', 'metadata', 'plugins']);
+const CURSOR_MKT_OWNER_KEYS = new Set(['name', 'email']);
+const CURSOR_MKT_ENTRY_KEYS = new Set(['name', 'source', 'description', 'minClientVersions']);
+
+/** Allowed portable filenames in assets/ per Agent Plugins §4.3.1 */
+const PORTABLE_ASSET_FILES = new Set(['icon.png', 'icon.svg', 'icon.webp']);
 
 const RESERVED_PLUGIN_PREFIXES = ['claude-', 'anthropic-', 'anthropics-', 'cc-plugin-'];
 const RESERVED_PLUGIN_NAMES = new Set(['claude', 'anthropic', 'anthropics', 'claude-code', 'claude-mods']);
@@ -49,6 +117,9 @@ const RESERVED_MARKETPLACE_NAMES = new Set([
   'synced',
   'claude-plugin-test',
 ]);
+
+const PORTABLE_NAME_RE = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
+const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
 /**
  * Minimal strict YAML frontmatter parser for SKILL.md (supports scalar keys and
@@ -77,7 +148,6 @@ export function parseSkillFrontmatter(markdown) {
     const raw = lines[i];
     if (!raw.trim() || raw.trim().startsWith('#')) continue;
 
-    // Nested mapping entry (`  key: value`)
     if (/^\s+/.test(raw)) {
       if (!currentMapKey) {
         throw new Error(`Unexpected indented YAML line ${i + 2}: "${raw}"`);
@@ -115,8 +185,52 @@ function unquoteYamlScalar(val) {
   return val;
 }
 
+function readJsonFile(filePath, errors) {
+  const rel = path.relative(REPO_ROOT, filePath);
+  if (!fs.existsSync(filePath)) {
+    errors.push(`Missing required manifest: ${rel}`);
+    return null;
+  }
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch (err) {
+    errors.push(`Invalid JSON in ${rel}: ${err.message}`);
+    return null;
+  }
+}
+
+function checkAllowedKeys(obj, allowedSet, label, errors) {
+  for (const key of Object.keys(obj)) {
+    if (!allowedSet.has(key)) {
+      errors.push(`${label} contains disallowed key "${key}"`);
+    }
+  }
+}
+
+function checkContainedPath(relPath, label, errors, { requireDotSlash = false } = {}) {
+  if (typeof relPath !== 'string' || !relPath) {
+    errors.push(`${label} must be a non-empty path string`);
+    return;
+  }
+  if (requireDotSlash && !relPath.startsWith('./') && relPath !== '.') {
+    errors.push(`${label} must start with "./": "${relPath}"`);
+  }
+  if (relPath.includes('..')) {
+    errors.push(`${label} must not contain "..": "${relPath}"`);
+    return;
+  }
+  const abs = path.resolve(REPO_ROOT, relPath);
+  if (!abs.startsWith(REPO_ROOT)) {
+    errors.push(`${label} escapes repository root: "${relPath}"`);
+    return;
+  }
+  if (!fs.existsSync(abs)) {
+    errors.push(`${label} points to missing path: "${relPath}"`);
+  }
+}
+
 /**
- * Run all repository & Agent Skills specification checks.
+ * Run all repository, Agent Skills, and Multi-CLI Plugin checks.
  * @returns {{ errors: string[], warnings: string[], stats: Record<string, number | string> }}
  */
 export function validateRepo() {
@@ -233,95 +347,293 @@ export function validateRepo() {
     }
   }
 
-  // Check scripts mentioned in SKILL.md exist
-  const scriptPath = path.join(SKILL_DIR, 'scripts', 'mermaid-tool.mjs');
-  if (!fs.existsSync(scriptPath)) {
+  if (!fs.existsSync(path.join(SKILL_DIR, 'scripts', 'mermaid-tool.mjs'))) {
     errors.push('Missing bundled CLI script: skills/mermaid/scripts/mermaid-tool.mjs');
   }
 
-  // 3. Validate .claude-plugin/plugin.json
-  let pluginJson = null;
-  if (!fs.existsSync(PLUGIN_JSON_PATH)) {
-    errors.push('Missing .claude-plugin/plugin.json');
+  // 3. Validate portable assets/ directory (Agent Plugins §4.3.1)
+  if (!fs.existsSync(ASSETS_DIR)) {
+    errors.push('Missing assets/ directory for portable plugin icons');
   } else {
-    try {
-      pluginJson = JSON.parse(fs.readFileSync(PLUGIN_JSON_PATH, 'utf8'));
-      if (typeof pluginJson.name !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(pluginJson.name)) {
-        errors.push(`plugin.json "name" must be kebab-case: "${pluginJson.name}"`);
+    const assetEntries = fs.readdirSync(ASSETS_DIR).sort();
+    for (const entry of assetEntries) {
+      if (!PORTABLE_ASSET_FILES.has(entry)) {
+        errors.push(`assets/${entry} is not permitted by Agent Plugins §4.3.1 (only icon.png, icon.svg, icon.webp allowed)`);
+      }
+    }
+    const pngPath = path.join(ASSETS_DIR, 'icon.png');
+    if (!fs.existsSync(pngPath)) {
+      errors.push('Missing recommended portable icon assets/icon.png');
+    } else {
+      const header = fs.readFileSync(pngPath).subarray(0, 8);
+      const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      if (!header.equals(pngMagic)) {
+        errors.push('assets/icon.png is not a valid PNG file');
+      }
+    }
+  }
+
+  // 4. Read package.json (canonical version source)
+  const pkgJson = readJsonFile(PATHS.packageJson, errors);
+  const canonicalVersion = pkgJson?.version;
+  const canonicalPluginName = 'mermaid';
+  stats.version = canonicalVersion ?? '?';
+
+  const versionSources = [];
+  if (frontmatter.metadata?.version) {
+    versionSources.push(['skills/mermaid/SKILL.md (metadata.version)', frontmatter.metadata.version]);
+  }
+
+  // 5. Open Agent Plugins 1.0 (root plugin.json)
+  const openPlugin = readJsonFile(PATHS.openPlugin, errors);
+  if (openPlugin) {
+    checkAllowedKeys(openPlugin, AGENT_PLUGINS_1_0_KEYS, 'plugin.json', errors);
+    if (openPlugin.$schema !== 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json') {
+      errors.push(
+        `plugin.json "$schema" must be "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", got "${openPlugin.$schema}"`,
+      );
+    }
+    if (typeof openPlugin.name !== 'string' || openPlugin.name.length > 64 || !PORTABLE_NAME_RE.test(openPlugin.name)) {
+      errors.push(`plugin.json "name" violates Agent Plugins 1.0 constraints: "${openPlugin.name}"`);
+    } else if (openPlugin.name !== canonicalPluginName) {
+      errors.push(`plugin.json "name" ("${openPlugin.name}") must match "${canonicalPluginName}"`);
+    }
+    if (openPlugin.author !== undefined) {
+      if (typeof openPlugin.author !== 'object' || openPlugin.author === null || Array.isArray(openPlugin.author)) {
+        errors.push('plugin.json "author" must be an object');
       } else {
-        if (
-          RESERVED_PLUGIN_NAMES.has(pluginJson.name) ||
-          RESERVED_PLUGIN_PREFIXES.some((p) => pluginJson.name.startsWith(p))
-        ) {
-          errors.push(`plugin.json "name" is reserved: "${pluginJson.name}"`);
-        }
+        checkAllowedKeys(openPlugin.author, AGENT_PLUGINS_AUTHOR_KEYS, 'plugin.json author', errors);
       }
-      if (!pluginJson.version) errors.push('plugin.json is missing "version"');
-      if (!pluginJson.description) errors.push('plugin.json is missing "description"');
-      if (!pluginJson.author?.name) errors.push('plugin.json is missing "author.name"');
-      if (pluginJson.homepage) {
-        try {
-          new URL(pluginJson.homepage);
-        } catch {
-          errors.push(`plugin.json "homepage" is not a valid URL: "${pluginJson.homepage}"`);
-        }
+    }
+    if (openPlugin.version) versionSources.push(['plugin.json', openPlugin.version]);
+  }
+
+  // 6. Google Antigravity (.antigravity-plugin/plugin.json)
+  const agyPlugin = readJsonFile(PATHS.antigravityPlugin, errors);
+  if (agyPlugin) {
+    if (agyPlugin.$schema !== 'https://antigravity.google/schemas/v1/plugin.json') {
+      errors.push(`.antigravity-plugin/plugin.json "$schema" must be "https://antigravity.google/schemas/v1/plugin.json"`);
+    }
+    if (agyPlugin.name !== canonicalPluginName) {
+      errors.push(`.antigravity-plugin/plugin.json "name" ("${agyPlugin.name}") must match "${canonicalPluginName}"`);
+    }
+    if (!agyPlugin.displayName) errors.push('.antigravity-plugin/plugin.json is missing "displayName"');
+    if (!agyPlugin.description) errors.push('.antigravity-plugin/plugin.json is missing "description"');
+    if (agyPlugin.logo) {
+      checkContainedPath(agyPlugin.logo, '.antigravity-plugin/plugin.json logo', errors);
+    }
+    if (!Array.isArray(agyPlugin.suggestedPrompts) || agyPlugin.suggestedPrompts.length === 0) {
+      warnings.push('.antigravity-plugin/plugin.json should include non-empty "suggestedPrompts"');
+    }
+    if (agyPlugin.version) versionSources.push(['.antigravity-plugin/plugin.json', agyPlugin.version]);
+  }
+
+  // 7. Claude Code (.claude-plugin/plugin.json + marketplace.json)
+  const claudeDir = path.dirname(PATHS.claudePlugin);
+  if (fs.existsSync(claudeDir)) {
+    for (const file of fs.readdirSync(claudeDir)) {
+      if (file !== 'plugin.json' && file !== 'marketplace.json') {
+        errors.push(`.claude-plugin/ should only contain plugin.json and marketplace.json (found "${file}")`);
       }
-    } catch (err) {
-      errors.push(`Invalid JSON in .claude-plugin/plugin.json: ${err.message}`);
+    }
+  }
+  const claudePlugin = readJsonFile(PATHS.claudePlugin, errors);
+  if (claudePlugin) {
+    if (typeof claudePlugin.name !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(claudePlugin.name)) {
+      errors.push(`.claude-plugin/plugin.json "name" must be kebab-case: "${claudePlugin.name}"`);
+    } else if (
+      RESERVED_PLUGIN_NAMES.has(claudePlugin.name) ||
+      RESERVED_PLUGIN_PREFIXES.some((p) => claudePlugin.name.startsWith(p))
+    ) {
+      errors.push(`.claude-plugin/plugin.json "name" is reserved: "${claudePlugin.name}"`);
+    } else if (claudePlugin.name !== canonicalPluginName) {
+      errors.push(`.claude-plugin/plugin.json "name" ("${claudePlugin.name}") must match "${canonicalPluginName}"`);
+    }
+    if (!claudePlugin.version) errors.push('.claude-plugin/plugin.json is missing "version"');
+    if (!claudePlugin.description) errors.push('.claude-plugin/plugin.json is missing "description"');
+    if (!claudePlugin.author?.name) errors.push('.claude-plugin/plugin.json is missing "author.name"');
+    if (claudePlugin.homepage) {
+      try {
+        new URL(claudePlugin.homepage);
+      } catch {
+        errors.push(`.claude-plugin/plugin.json "homepage" is not a valid URL: "${claudePlugin.homepage}"`);
+      }
+    }
+    if (claudePlugin.version) versionSources.push(['.claude-plugin/plugin.json', claudePlugin.version]);
+  }
+
+  const claudeMkt = readJsonFile(PATHS.claudeMarketplace, errors);
+  if (claudeMkt) {
+    if (typeof claudeMkt.name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(claudeMkt.name)) {
+      errors.push(`.claude-plugin/marketplace.json "name" is invalid: "${claudeMkt.name}"`);
+    } else if (RESERVED_MARKETPLACE_NAMES.has(claudeMkt.name) || claudeMkt.name.startsWith('claudeai-')) {
+      errors.push(`.claude-plugin/marketplace.json "name" is reserved: "${claudeMkt.name}"`);
+    }
+    if (!claudeMkt.description) errors.push('.claude-plugin/marketplace.json is missing "description"');
+    if (!claudeMkt.owner?.name) errors.push('.claude-plugin/marketplace.json is missing "owner.name"');
+    if (!Array.isArray(claudeMkt.plugins) || claudeMkt.plugins.length === 0) {
+      errors.push('.claude-plugin/marketplace.json must declare at least one entry in "plugins"');
+    } else {
+      const entry = claudeMkt.plugins[0];
+      if (claudePlugin && entry.name !== claudePlugin.name) {
+        errors.push(
+          `.claude-plugin/marketplace.json plugins[0].name ("${entry.name}") must match .claude-plugin/plugin.json name ("${claudePlugin.name}")`,
+        );
+      }
+      if (typeof entry.source === 'string') {
+        checkContainedPath(entry.source, '.claude-plugin/marketplace.json plugins[0].source', errors, {
+          requireDotSlash: true,
+        });
+      }
+      if (entry.version !== undefined && claudePlugin?.version !== undefined) {
+        warnings.push('.claude-plugin/marketplace.json plugins[0].version duplicates plugin.json version');
+      }
     }
   }
 
-  // 4. Validate .claude-plugin/marketplace.json
-  if (!fs.existsSync(MARKETPLACE_JSON_PATH)) {
-    errors.push('Missing .claude-plugin/marketplace.json');
-  } else {
-    try {
-      const mkt = JSON.parse(fs.readFileSync(MARKETPLACE_JSON_PATH, 'utf8'));
-      if (typeof mkt.name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(mkt.name)) {
-        errors.push(`marketplace.json "name" is invalid: "${mkt.name}"`);
-      } else if (RESERVED_MARKETPLACE_NAMES.has(mkt.name) || mkt.name.startsWith('claudeai-')) {
-        errors.push(`marketplace.json "name" is reserved: "${mkt.name}"`);
+  // 8. OpenAI Codex CLI (.codex-plugin/plugin.json + .agents/plugins/marketplace.json)
+  const codexDir = path.dirname(PATHS.codexPlugin);
+  if (fs.existsSync(codexDir)) {
+    for (const file of fs.readdirSync(codexDir)) {
+      if (file !== 'plugin.json') {
+        errors.push(`.codex-plugin/ must contain ONLY plugin.json (found "${file}")`);
       }
-      if (!mkt.description) errors.push('marketplace.json is missing "description"');
-      if (!mkt.owner?.name) errors.push('marketplace.json is missing "owner.name"');
-      if (!Array.isArray(mkt.plugins) || mkt.plugins.length === 0) {
-        errors.push('marketplace.json must declare at least one entry in "plugins"');
-      } else {
-        const entry = mkt.plugins[0];
-        if (pluginJson && entry.name !== pluginJson.name) {
-          errors.push(`marketplace.json plugins[0].name ("${entry.name}") must match plugin.json name ("${pluginJson.name}")`);
-        }
-        if (typeof entry.source === 'string') {
-          if (!entry.source.startsWith('./') && entry.source !== '.') {
-            errors.push(`marketplace.json plugins[0].source must start with "./": "${entry.source}"`);
-          }
-          if (entry.source.includes('..')) {
-            errors.push(`marketplace.json plugins[0].source must not contain "..": "${entry.source}"`);
-          }
-        }
-        if (entry.version !== undefined && pluginJson?.version !== undefined) {
-          warnings.push('marketplace.json plugins[0].version duplicates plugin.json version (omit to avoid drift warnings)');
-        }
+    }
+  }
+  const codexPlugin = readJsonFile(PATHS.codexPlugin, errors);
+  if (codexPlugin) {
+    if (codexPlugin.name !== canonicalPluginName) {
+      errors.push(`.codex-plugin/plugin.json "name" ("${codexPlugin.name}") must match "${canonicalPluginName}"`);
+    }
+    if (!codexPlugin.version) errors.push('.codex-plugin/plugin.json is missing "version"');
+    if (!codexPlugin.description) errors.push('.codex-plugin/plugin.json is missing "description"');
+    if (codexPlugin.skills) {
+      checkContainedPath(codexPlugin.skills, '.codex-plugin/plugin.json skills', errors, { requireDotSlash: true });
+    }
+    if (codexPlugin.interface) {
+      const iface = codexPlugin.interface;
+      if (!iface.displayName) errors.push('.codex-plugin/plugin.json interface is missing "displayName"');
+      if (iface.brandColor && !HEX_COLOR_RE.test(iface.brandColor)) {
+        errors.push(`.codex-plugin/plugin.json interface.brandColor must be #RRGGBB: "${iface.brandColor}"`);
       }
-    } catch (err) {
-      errors.push(`Invalid JSON in .claude-plugin/marketplace.json: ${err.message}`);
+      if (iface.logo) {
+        checkContainedPath(iface.logo, '.codex-plugin/plugin.json interface.logo', errors, { requireDotSlash: true });
+      }
+      if (iface.composerIcon) {
+        checkContainedPath(iface.composerIcon, '.codex-plugin/plugin.json interface.composerIcon', errors, {
+          requireDotSlash: true,
+        });
+      }
+    }
+    if (codexPlugin.version) versionSources.push(['.codex-plugin/plugin.json', codexPlugin.version]);
+  }
+
+  const codexMkt = readJsonFile(PATHS.codexMarketplace, errors);
+  if (codexMkt) {
+    if (!codexMkt.name) errors.push('.agents/plugins/marketplace.json is missing "name"');
+    if (!Array.isArray(codexMkt.plugins) || codexMkt.plugins.length === 0) {
+      errors.push('.agents/plugins/marketplace.json must declare at least one entry in "plugins"');
+    } else {
+      const entry = codexMkt.plugins[0];
+      if (entry.name !== canonicalPluginName) {
+        errors.push(`.agents/plugins/marketplace.json plugins[0].name ("${entry.name}") must match "${canonicalPluginName}"`);
+      }
+      if (entry.source?.source === 'local') {
+        checkContainedPath(entry.source.path, '.agents/plugins/marketplace.json plugins[0].source.path', errors, {
+          requireDotSlash: true,
+        });
+      } else if (entry.source?.source !== 'url') {
+        errors.push('.agents/plugins/marketplace.json plugins[0].source.source must be "local" or "url"');
+      }
+      if (!entry.policy?.installation || !entry.policy?.authentication) {
+        errors.push('.agents/plugins/marketplace.json plugins[0].policy requires "installation" and "authentication"');
+      }
+      if (!entry.category) {
+        errors.push('.agents/plugins/marketplace.json plugins[0] is missing "category"');
+      }
     }
   }
 
-  // 5. Version parity across package.json, plugin.json, and SKILL.md metadata.version
-  if (fs.existsSync(PACKAGE_JSON_PATH)) {
-    const pkg = JSON.parse(fs.readFileSync(PACKAGE_JSON_PATH, 'utf8'));
-    stats.version = pkg.version;
-    if (pluginJson?.version && pkg.version !== pluginJson.version) {
-      errors.push(`Version mismatch: package.json (${pkg.version}) !== plugin.json (${pluginJson.version})`);
+  // 9. Cursor (.cursor-plugin/plugin.json + marketplace.json, closed schemas)
+  const cursorPlugin = readJsonFile(PATHS.cursorPlugin, errors);
+  if (cursorPlugin) {
+    checkAllowedKeys(cursorPlugin, CURSOR_PLUGIN_KEYS, '.cursor-plugin/plugin.json', errors);
+    if (cursorPlugin.name !== canonicalPluginName) {
+      errors.push(`.cursor-plugin/plugin.json "name" ("${cursorPlugin.name}") must match "${canonicalPluginName}"`);
     }
-    const skillVer = frontmatter.metadata?.version;
-    if (skillVer && pkg.version !== skillVer) {
-      errors.push(`Version mismatch: package.json (${pkg.version}) !== SKILL.md metadata.version (${skillVer})`);
+    if (cursorPlugin.logo) {
+      checkContainedPath(cursorPlugin.logo, '.cursor-plugin/plugin.json logo', errors);
+    }
+    if (cursorPlugin.version) versionSources.push(['.cursor-plugin/plugin.json', cursorPlugin.version]);
+  }
+
+  const cursorMkt = readJsonFile(PATHS.cursorMarketplace, errors);
+  if (cursorMkt) {
+    checkAllowedKeys(cursorMkt, CURSOR_MKT_KEYS, '.cursor-plugin/marketplace.json', errors);
+    if (cursorMkt.owner) {
+      checkAllowedKeys(cursorMkt.owner, CURSOR_MKT_OWNER_KEYS, '.cursor-plugin/marketplace.json owner', errors);
+      if (!cursorMkt.owner.name) errors.push('.cursor-plugin/marketplace.json owner requires "name"');
+    }
+    if (!Array.isArray(cursorMkt.plugins) || cursorMkt.plugins.length === 0) {
+      errors.push('.cursor-plugin/marketplace.json must declare at least one entry in "plugins"');
+    } else {
+      const entry = cursorMkt.plugins[0];
+      checkAllowedKeys(entry, CURSOR_MKT_ENTRY_KEYS, '.cursor-plugin/marketplace.json plugins[0]', errors);
+      if (entry.name !== canonicalPluginName) {
+        errors.push(`.cursor-plugin/marketplace.json plugins[0].name ("${entry.name}") must match "${canonicalPluginName}"`);
+      }
+      checkContainedPath(entry.source, '.cursor-plugin/marketplace.json plugins[0].source', errors);
     }
   }
 
-  // 6. Ensure legacy .claude/skills directory is not left behind (prevents double-discovery)
+  // 10. GitHub Copilot CLI & VS Code (.github/plugin/marketplace.json)
+  const copilotMkt = readJsonFile(PATHS.copilotMarketplace, errors);
+  if (copilotMkt) {
+    if (!copilotMkt.name) errors.push('.github/plugin/marketplace.json is missing "name"');
+    if (!copilotMkt.owner?.name) errors.push('.github/plugin/marketplace.json is missing "owner.name"');
+    if (copilotMkt.metadata?.version) {
+      versionSources.push(['.github/plugin/marketplace.json (metadata.version)', copilotMkt.metadata.version]);
+    }
+    if (!Array.isArray(copilotMkt.plugins) || copilotMkt.plugins.length === 0) {
+      errors.push('.github/plugin/marketplace.json must declare at least one entry in "plugins"');
+    } else {
+      const entry = copilotMkt.plugins[0];
+      if (entry.name !== canonicalPluginName) {
+        errors.push(`.github/plugin/marketplace.json plugins[0].name ("${entry.name}") must match "${canonicalPluginName}"`);
+      }
+      if (typeof entry.source === 'string') {
+        checkContainedPath(entry.source, '.github/plugin/marketplace.json plugins[0].source', errors, {
+          requireDotSlash: true,
+        });
+      }
+      if (entry.version) {
+        versionSources.push(['.github/plugin/marketplace.json (plugins[0].version)', entry.version]);
+      }
+    }
+  }
+
+  // 11. Gemini CLI (gemini-extension.json)
+  const geminiExt = readJsonFile(PATHS.geminiExtension, errors);
+  if (geminiExt) {
+    if (geminiExt.name !== canonicalPluginName) {
+      errors.push(`gemini-extension.json "name" ("${geminiExt.name}") must match "${canonicalPluginName}"`);
+    }
+    if (!geminiExt.version) errors.push('gemini-extension.json is missing "version"');
+    if (!geminiExt.description) errors.push('gemini-extension.json is missing "description"');
+    if (geminiExt.version) versionSources.push(['gemini-extension.json', geminiExt.version]);
+  }
+
+  // 12. Version parity across all manifests
+  stats.manifestsChecked = Object.keys(PATHS).length;
+  if (canonicalVersion) {
+    for (const [label, ver] of versionSources) {
+      if (ver !== canonicalVersion) {
+        errors.push(`Version mismatch: package.json (${canonicalVersion}) !== ${label} (${ver})`);
+      }
+    }
+  }
+
+  // 13. Ensure legacy .claude/skills directory is not left behind (prevents double-discovery)
   if (fs.existsSync(path.join(REPO_ROOT, '.claude', 'skills'))) {
     errors.push('Legacy .claude/skills directory still exists; skills must live under skills/<name>/');
   }
@@ -346,7 +658,7 @@ function main() {
   }
 
   console.log(
-    `Validation passed (v${stats.version ?? '?'} · ${stats.referenceFiles ?? 0} references · SKILL.md ${stats.skillLines ?? 0} lines · description ${stats.descriptionLength ?? 0}/1024 chars).`,
+    `Validation passed (v${stats.version} · ${stats.manifestsChecked} manifests · ${stats.referenceFiles} references · SKILL.md ${stats.skillLines} lines · description ${stats.descriptionLength}/1024 chars).`,
   );
 }
 
